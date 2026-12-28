@@ -1,5 +1,6 @@
 import type { MedicationLine, PatientInfo } from '../contracts/lookup.v1';
 import type { LabelPrintSection } from './labels';
+import { withPrintLock } from './print-lock';
 
 export type PrintKind = 'injection' | 'infusion';
 
@@ -43,7 +44,9 @@ export async function printLabels(
   if (meds.length === 0) {
     return;
   }
-  await openPrintWindow({ kind, patient, meds });
+  await withPrintLock(async () => {
+    await openPrintWindow({ kind, patient, meds });
+  });
 }
 
 /**
@@ -54,12 +57,19 @@ export async function printAllLabels(
   patient: PatientInfo,
   sections: LabelPrintSection[]
 ): Promise<void> {
-  for (const section of sections) {
-    if (section.meds.length === 0) {
-      continue;
-    }
-    await printLabels(patient, section.meds, section.kind);
+  const printable = sections.filter((section) => section.meds.length > 0);
+  if (printable.length === 0) {
+    return;
   }
+  await withPrintLock(async () => {
+    for (const section of printable) {
+      await openPrintWindow({
+        kind: section.kind,
+        patient,
+        meds: section.meds
+      });
+    }
+  });
 }
 
 /** Reads a job once; a reloaded print window must not print twice. */

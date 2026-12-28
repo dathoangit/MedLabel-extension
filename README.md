@@ -1,6 +1,6 @@
 # MedLabel Extension
 
-Chrome extension (Manifest V3, side panel) that prints medication labels during nursing drug preparation. The nurse scans a mã hồ sơ or mã bệnh án; the extension fetches patient and medication lines from the MedLabel server, then prints injection and infusion labels on a 52×22 mm roll, two slots per row.
+Chrome extension (Manifest V3, side panel) that prints medication labels during nursing drug preparation. The nurse scans a mã hồ sơ or mã bệnh án; the extension fetches patient and medication lines from the MedLabel server, then prints injection labels on a 52×22 mm roll (two slots per row) and infusion labels on 55×60 mm stickers (one drug per page).
 
 Data comes from the `medlabel-server` repo (checked out next to this one as `../MedLabel`). Architecture and hospital rollout are documented there in `docs/ARCHITECTURE.md` and `docs/DEPLOYMENT.md`.
 
@@ -17,15 +17,23 @@ The default server is `http://medlabel.local:8080` (`src/config/server.ts`). For
 
 ## Layout
 
-| Path                                 | Purpose                                                                                                                                                                                   |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/sidepanel/`                     | Lookup form, patient + orders view. One dialog per phiếu previews both kinds and can print all of them, or only injections, or only infusions                                             |
-| `src/options/`                       | Server address, connection check                                                                                                                                                          |
-| `src/lib/labels.ts`                  | Roll geometry and label HTML. An injection is one drug per slot (the odd slot stays blank). An infusion is one drug per row: patient on 1/2, drug on 2/2, same pair number on both halves |
-| `src/print/`, `src/lib/print-job.ts` | Print window. Chrome ignores `print()` inside a side panel, so each print opens a popup that prints and closes itself. A mixed job prints injection rows first, then infusion rows        |
-| `src/lib/routes.ts`                  | Which routes are injections (starts with "Tiêm", no "truyền") or infusions (contains "truyền")                                                                                            |
-| `src/lib/api.ts`                     | Lookup call; refuses any payload whose `apiVersion` differs                                                                                                                               |
-| `src/contracts/lookup.v1.ts`         | **Generated.** Copied from the server repo                                                                                                                                                |
+| Path                                 | Purpose                                                                                                                                                               |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/sidepanel/`                     | Lookup form, patient + orders view. One dialog per phiếu previews both kinds and can print all of them, or only injections, or only infusions                         |
+| `src/options/`                       | Server address, connection check (tests the URL currently typed, not only the last saved value)                                                                       |
+| `src/lib/labels.ts`                  | Roll / sticker geometry and label HTML. Injection: one drug per slot (odd slot stays blank). Infusion: one 55×60 mm sticker with title, patient block, and drug block |
+| `src/print/`, `src/lib/print-job.ts` | Print window. Chrome ignores `print()` inside a side panel, so each print opens a popup that prints and closes itself. A short lock drops overlapping print clicks    |
+| `src/lib/routes.ts`                  | Which routes are injections (starts with "Tiêm", no "truyền") or infusions (contains "truyền")                                                                        |
+| `src/lib/code-kind.ts`               | Detects mã hồ sơ vs mã bệnh án; YYMMDD prefixes must be real calendar dates (rejects `30/02`, etc.)                                                                   |
+| `src/lib/api.ts`                     | Lookup call; refuses any payload whose `apiVersion` differs                                                                                                           |
+| `src/contracts/lookup.v1.ts`         | **Generated.** Copied from the server repo                                                                                                                            |
+
+## Side panel behaviour
+
+- **Barcode while the label dialog is open.** Opening the preview focuses the dialog itself (not **In tất cả**). If a scanner types a code and Enter while the dialog is open, the extension closes the dialog and starts a new lookup instead of reprinting the previous phiếu.
+- **Label preview in narrow panels.** Injection and infusion previews scale to the available side-panel width (about 320–600px) with `overflow: hidden`, so scrollbars do not clip the bottom lines of the label.
+- **Blank drug names.** When HIS sends `tenThuoc: null` (and no solvents), labels show `(không có tên thuốc)` so empty stickers are obvious.
+- **Infusion mix date.** Infusion labels print today's date after **Giờ pha** (nurses write the clock time by hand in the blank gap). There is no order-level `thoiGianYLenh` field on the current API contract.
 
 ## API contract
 

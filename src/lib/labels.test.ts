@@ -8,7 +8,9 @@ import {
   buildPrintDocument,
   buildRowHtml,
   chunkIntoRows,
+  drugDisplayName,
   formatPrintDate,
+  MISSING_DRUG_NAME,
   TEM_PER_ROW
 } from './labels';
 
@@ -56,14 +58,8 @@ test('escapes HIS text so it cannot inject markup into the label', () => {
 
 test('prints age and medical record number in bold', () => {
   const html = buildLabelInnerHtml(patient, med('Omeprazole'));
-  assert.match(
-    html,
-    /Tuổi: <span class="inj-label-v">7<\/span>/
-  );
-  assert.match(
-    html,
-    /Mã BA: <span class="inj-label-v">BA01<\/span>/
-  );
+  assert.match(html, /Tuổi: <span class="inj-label-v">7<\/span>/);
+  assert.match(html, /Mã BA: <span class="inj-label-v">BA01<\/span>/);
 });
 
 test('leaves the odd slot of a row blank when printing', () => {
@@ -137,7 +133,10 @@ test('prints one infusion as a 5.5×6 cm three-part sticker', () => {
   );
   assert.match(html, /class="inf-page"/);
   assert.match(html, /Nhãn túi\/ chai dịch truyền, BTĐ/);
-  assert.match(html, /Tên:<\/span>\s*<span class="inj-label-v">Trần &lt;Thị&gt; B<\/span>/);
+  assert.match(
+    html,
+    /Tên:<\/span>\s*<span class="inj-label-v">Trần &lt;Thị&gt; B<\/span>/
+  );
   assert.match(
     html,
     /Tuổi: <span class="inj-label-v">7<\/span>[\s\S]*Mã BA: <span class="inj-label-v">BA01<\/span>/
@@ -181,4 +180,45 @@ test('prints one page per infusion on 55×60 mm media', () => {
   assert.equal((doc.match(/class="inf-page"/g) ?? []).length, 2);
   assert.match(doc, /@page \{ size: 55mm 60mm; margin: 0; \}/);
   assert.match(doc, /min-width: 15mm/);
+});
+
+test('uses a visible placeholder when tenThuoc is null or blank', () => {
+  assert.equal(
+    drugDisplayName({ ...med('X'), tenThuoc: null }),
+    MISSING_DRUG_NAME
+  );
+  assert.equal(
+    drugDisplayName({ ...med('X'), tenThuoc: '   ' }),
+    MISSING_DRUG_NAME
+  );
+  const injection = buildLabelInnerHtml(patient, {
+    ...med('X'),
+    tenThuoc: null
+  });
+  assert.match(
+    injection,
+    new RegExp(MISSING_DRUG_NAME.replace(/[()]/g, '\\$&'))
+  );
+  const infusion = buildInfusionRowHtml(
+    patient,
+    { ...med('X'), tenThuoc: null, duongDung: 'Truyền tĩnh mạch' },
+    printedAt
+  );
+  assert.match(
+    infusion,
+    new RegExp(MISSING_DRUG_NAME.replace(/[()]/g, '\\$&'))
+  );
+});
+
+test('keeps solvent names when the main tenThuoc is null', () => {
+  assert.equal(
+    drugDisplayName({
+      ...med('X'),
+      tenThuoc: null,
+      thuocDungKem: [
+        { hisServiceProductId: '1', tenThuoc: 'Natri Clorid 0,9%' }
+      ]
+    }),
+    'Natri Clorid 0,9%'
+  );
 });
