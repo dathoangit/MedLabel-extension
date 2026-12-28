@@ -17,9 +17,9 @@
   --inf-w: 55mm;
   --inf-h: 60mm;
   --inf-time-gap: 15mm;
-  /* The side panel is narrow; the preview scrolls sideways if needed. */
+  /* Fit-to-width scale is set by JS (ResizeObserver) per preview slot. */
   --preview-scale: 1;
-  --inf-preview-scale: 0.85;
+  --inf-preview-scale: 1;
 }
 
 * {
@@ -447,20 +447,19 @@ td {
 }
 
 .row-preview-slot {
-  width: calc(var(--row-w) * var(--preview-scale));
+  width: 100%;
   height: calc(var(--tem-h) * var(--preview-scale));
-  max-width: 100%;
-  overflow: auto;
+  overflow: hidden;
   background: #f6ecec;
   border-radius: 4px;
   border: 1px dashed var(--border);
 }
 
 .inf-preview-slot {
-  width: calc(var(--inf-w) * var(--inf-preview-scale));
+  width: 100%;
+  max-width: calc(var(--inf-w) * var(--inf-preview-scale));
   height: calc(var(--inf-h) * var(--inf-preview-scale));
-  max-width: 100%;
-  overflow: auto;
+  overflow: hidden;
   background: #eef6ff;
   border-radius: 4px;
   border: 1px dashed var(--border);

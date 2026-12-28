@@ -23,8 +23,7 @@ async function run(): Promise<void> {
   document.head.append(style);
 
   const printedAt = new Date();
-  document.title =
-    kind === 'infusion' ? 'Tem thuốc truyền' : 'Tem thuốc tiêm';
+  document.title = kind === 'infusion' ? 'Tem thuốc truyền' : 'Tem thuốc tiêm';
   document.body.innerHTML =
     kind === 'infusion'
       ? buildInfusionRowsHtml(job.patient, job.meds, printedAt)

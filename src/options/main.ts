@@ -3,6 +3,7 @@ import { mustGet } from '../lib/dom';
 import { checkHealth } from '../lib/health';
 import {
   getServerOrigin,
+  normalizeOrigin,
   resetServerOrigin,
   setServerOrigin
 } from '../settings';
@@ -44,13 +45,23 @@ form.addEventListener('submit', (event) => {
 testBtn.addEventListener('click', async () => {
   testBtn.disabled = true;
   setStatus('Đang kiểm tra…', null);
-  const origin = await getServerOrigin();
-  const result = await checkHealth(origin);
-  setStatus(
-    result.ok ? `Kết nối tốt tới ${origin}.` : result.message,
-    result.ok ? 'ok' : 'error'
-  );
-  testBtn.disabled = false;
+  try {
+    // Prefer the URL currently typed in the field so nurses can verify a new
+    // server before saving; fall back to the last saved origin when blank.
+    const typed = originInput.value.trim();
+    const origin = typed ? normalizeOrigin(typed) : await getServerOrigin();
+    const result = await checkHealth(origin);
+    setStatus(
+      result.ok
+        ? `Kết nối tốt tới ${origin}.`
+        : `${result.message} (đã thử ${origin})`,
+      result.ok ? 'ok' : 'error'
+    );
+  } catch (error: unknown) {
+    setStatus(errorMessage(error), 'error');
+  } finally {
+    testBtn.disabled = false;
+  }
 });
 
 resetBtn.addEventListener('click', async () => {
