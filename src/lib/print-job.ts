@@ -1,4 +1,5 @@
 import type { MedicationLine, PatientInfo } from '../contracts/lookup.v1';
+import { createAsyncLock } from './async-lock';
 import type { LabelPrintSection } from './labels';
 
 export type PrintKind = 'injection' | 'infusion';
@@ -15,6 +16,9 @@ const JOB_KEY_PREFIX = 'printJob:';
 
 /** Large enough for Chrome's print preview when kiosk printing is off. */
 const PRINT_WINDOW_SIZE = { width: 960, height: 720 };
+
+/** Shared across printLabels / printAllLabels so rapid clicks open one window. */
+const printLock = createAsyncLock();
 
 function jobKey(jobId: string): string {
   return `${JOB_KEY_PREFIX}${jobId}`;
@@ -35,6 +39,17 @@ async function openPrintWindow(job: PrintJob): Promise<void> {
   });
 }
 
+async function printLabelsUnlocked(
+  patient: PatientInfo,
+  meds: MedicationLine[],
+  kind: PrintKind
+): Promise<void> {
+  if (meds.length === 0) {
+    return;
+  }
+  await openPrintWindow({ kind, patient, meds });
+}
+
 export async function printLabels(
   patient: PatientInfo,
   meds: MedicationLine[],
@@ -43,7 +58,7 @@ export async function printLabels(
   if (meds.length === 0) {
     return;
   }
-  await openPrintWindow({ kind, patient, meds });
+  await printLock.tryRun(() => printLabelsUnlocked(patient, meds, kind));
 }
 
 /**
@@ -54,12 +69,14 @@ export async function printAllLabels(
   patient: PatientInfo,
   sections: LabelPrintSection[]
 ): Promise<void> {
-  for (const section of sections) {
-    if (section.meds.length === 0) {
-      continue;
+  await printLock.tryRun(async () => {
+    for (const section of sections) {
+      if (section.meds.length === 0) {
+        continue;
+      }
+      await printLabelsUnlocked(patient, section.meds, section.kind);
     }
-    await printLabels(patient, section.meds, section.kind);
-  }
+  });
 }
 
 /** Reads a job once; a reloaded print window must not print twice. */

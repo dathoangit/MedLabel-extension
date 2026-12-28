@@ -198,18 +198,31 @@ export const INFUSION_PRINT_STYLES = `
   }
 `;
 
+/** Visible placeholder when HIS omits a drug name — never print a blank line. */
+export function displayDrugName(tenThuoc: string | null | undefined): string {
+  const trimmed = tenThuoc?.trim();
+  return trimmed ? trimmed : '—';
+}
+
+function joinedDrugNames(
+  tenThuoc: string | null | undefined,
+  accompanying: { tenThuoc: string | null }[] | null | undefined
+): string {
+  const parts = [
+    tenThuoc?.trim(),
+    ...(accompanying ?? []).map((drug) => drug.tenThuoc?.trim())
+  ].filter((name): name is string => Boolean(name));
+  return parts.length > 0 ? parts.join(', ') : '—';
+}
+
 export function buildLabelInnerHtml(
   patient: PatientInfo,
   med: MedicationLine
 ): string {
-  const tenThuoc = med.tenThuoc ?? '';
+  const tenThuocLine = joinedDrugNames(med.tenThuoc, med.thuocDungKem);
   const tenNb = patient.tenNb ?? '';
   const tuoi = patient.tuoi != null ? String(patient.tuoi) : '';
   const maBa = patient.maBenhAn ?? '';
-  const thuocPha = (med.thuocDungKem ?? [])
-    .map((drug) => drug.tenThuoc ?? '')
-    .filter(Boolean);
-  const tenThuocLine = [tenThuoc, ...thuocPha].filter(Boolean).join(', ');
 
   return `
     <div class="inj-label">
@@ -298,11 +311,7 @@ export function formatPrintDate(date: Date): string {
 }
 
 function drugAndSolvent(med: MedicationLine): string {
-  const tenThuoc = med.tenThuoc ?? '';
-  const solvents = (med.thuocDungKem ?? [])
-    .map((drug) => drug.tenThuoc ?? '')
-    .filter(Boolean);
-  return [tenThuoc, ...solvents].filter(Boolean).join(', ');
+  return joinedDrugNames(med.tenThuoc, med.thuocDungKem);
 }
 
 /**

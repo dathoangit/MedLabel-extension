@@ -13,8 +13,10 @@ import {
   buildInfusionRowHtml,
   buildRowHtml,
   chunkIntoRows,
+  displayDrugName,
   TEM_PER_ROW
 } from '../lib/labels';
+import { computeFitScale } from '../lib/preview-scale';
 import { printAllLabels, printLabels, type PrintKind } from '../lib/print-job';
 import {
   countInfusions,
@@ -24,6 +26,7 @@ import {
   isInfusionRoute,
   isInjectableRoute
 } from '../lib/routes';
+import { createScannerInput } from '../lib/scanner-input';
 import { getServerOrigin } from '../settings';
 
 const form = mustGet<HTMLFormElement>('lookup-form');
@@ -133,7 +136,7 @@ function medRow(med: MedicationLine): HTMLTableRowElement {
   }
 
   const cells = [
-    med.tenThuoc || '—',
+    displayDrugName(med.tenThuoc),
     med.lieuDung || '—',
     med.duongDung || '—',
     med.cachDung || '—',
@@ -179,7 +182,7 @@ function setMarquee(host: HTMLElement, text: string): void {
 
 function buildRowCard(
   patient: PatientInfo,
-  rowMeds: MedicationLine[],
+  rowMeds: MedicationLine[]
 ): HTMLElement {
   const card = document.createElement('article');
   card.className = 'label-card';
@@ -189,10 +192,7 @@ function buildRowCard(
 
   const title = document.createElement('p');
   title.className = 'label-card-route';
-  setMarquee(
-    title,
-    ` ${rowMeds.length}/${TEM_PER_ROW} ô`
-  );
+  setMarquee(title, ` ${rowMeds.length}/${TEM_PER_ROW} ô`);
 
   const printRowBtn = document.createElement('button');
   printRowBtn.type = 'button';
@@ -216,7 +216,7 @@ function buildRowCard(
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn-secondary btn-reprint';
-    setMarquee(btn, `In riêng: ${med.tenThuoc || 'thuốc'}`);
+    setMarquee(btn, `In riêng: ${displayDrugName(med.tenThuoc)}`);
     btn.title = 'In lại một tem — ô còn lại của hàng sẽ để trống';
     btn.addEventListener('click', () => printOrReport(patient, [med]));
     reprints.append(btn);
@@ -238,7 +238,7 @@ function buildInfusionCard(
 
   const title = document.createElement('p');
   title.className = 'label-card-route';
-  setMarquee(title, med.tenThuoc || 'thuốc');
+  setMarquee(title, displayDrugName(med.tenThuoc));
 
   const printRowBtn = document.createElement('button');
   printRowBtn.type = 'button';
@@ -263,7 +263,7 @@ function buildInfusionCard(
   const reprint = document.createElement('button');
   reprint.type = 'button';
   reprint.className = 'btn-secondary btn-reprint';
-  setMarquee(reprint, `In riêng: ${med.tenThuoc || 'thuốc'}`);
+  setMarquee(reprint, `In riêng: ${displayDrugName(med.tenThuoc)}`);
   reprint.title = 'In lại tem truyền của thuốc này';
   reprint.addEventListener('click', () =>
     printOrReport(patient, [med], 'infusion')
@@ -303,6 +303,37 @@ function buildKindSection(
   return section;
 }
 
+function fitPreviewSlot(
+  slot: HTMLElement,
+  scaleSelector: string,
+  cssVar: '--preview-scale' | '--inf-preview-scale'
+): void {
+  const scaleEl = slot.querySelector<HTMLElement>(scaleSelector);
+  if (!scaleEl) {
+    return;
+  }
+  // offsetWidth is the unscaled layout width (transform does not affect it).
+  const scale = computeFitScale(slot.clientWidth, scaleEl.offsetWidth);
+  slot.style.setProperty(cssVar, String(scale));
+}
+
+function syncPreviewScales(): void {
+  for (const slot of temDialogList.querySelectorAll<HTMLElement>(
+    '.row-preview-slot'
+  )) {
+    fitPreviewSlot(slot, '.row-preview-scale', '--preview-scale');
+  }
+  for (const slot of temDialogList.querySelectorAll<HTMLElement>(
+    '.inf-preview-slot'
+  )) {
+    fitPreviewSlot(slot, '.inf-preview-scale', '--inf-preview-scale');
+  }
+}
+
+const previewResizeObserver = new ResizeObserver(() => {
+  syncPreviewScales();
+});
+
 function openTemDialog(patient: PatientInfo, order: TreatmentOrder): void {
   const injectables = injectablesInOrder(order);
   const infusions = infusionsInOrder(order);
@@ -328,9 +359,7 @@ function openTemDialog(patient: PatientInfo, order: TreatmentOrder): void {
         bothKinds
           ? () => printOrReport(patient, injectables, 'injection')
           : null,
-        rows.map((rowMeds) =>
-          buildRowCard(patient, rowMeds)
-        )
+        rows.map((rowMeds) => buildRowCard(patient, rowMeds))
       )
     );
   }
@@ -346,8 +375,46 @@ function openTemDialog(patient: PatientInfo, order: TreatmentOrder): void {
   }
 
   temDialogList.replaceChildren(...sections);
+  previewResizeObserver.disconnect();
+  previewResizeObserver.observe(temDialogList);
+  for (const slot of temDialogList.querySelectorAll<HTMLElement>(
+    '.row-preview-slot, .inf-preview-slot'
+  )) {
+    previewResizeObserver.observe(slot);
+  }
+
+  // Do not leave focus on "In tất cả": a barcode scanner's trailing Enter
+  // would reprint the current phiếu instead of starting a new lookup.
   temDialog.showModal();
+  temDialog.focus();
+  requestAnimationFrame(() => syncPreviewScales());
 }
+
+function lookupScannedCode(code: string): void {
+  if (temDialog.open) {
+    temDialog.close();
+  }
+  codeInput.value = code;
+  syncDetectHint();
+  form.requestSubmit();
+}
+
+const dialogScanner = createScannerInput({
+  onScan: lookupScannedCode
+});
+
+temDialog.addEventListener(
+  'keydown',
+  (event) => {
+    dialogScanner.handleKeydown(event);
+  },
+  true
+);
+
+temDialog.addEventListener('close', () => {
+  dialogScanner.reset();
+  previewResizeObserver.disconnect();
+});
 
 function buildOrderBlock(
   order: TreatmentOrder,
