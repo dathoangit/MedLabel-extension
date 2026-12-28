@@ -24,6 +24,12 @@ import {
   isInfusionRoute,
   isInjectableRoute
 } from '../lib/routes';
+import {
+  applyScanKey,
+  emptyScanBuffer,
+  expireScanBuffer,
+  type ScanBufferState
+} from '../lib/scan-buffer';
 import { getServerOrigin } from '../settings';
 
 const form = mustGet<HTMLFormElement>('lookup-form');
@@ -48,6 +54,28 @@ const HINT_DEFAULT =
   'Tự nhận: 10 số YYMMDD+STT → mã hồ sơ; còn lại → mã bệnh án. Gõ demo để xem dữ liệu mẫu.';
 
 type StatusKind = 'error' | 'ok' | null;
+
+/** Barcode buffer while the label dialog is open (scanners type + Enter). */
+let dialogScan: ScanBufferState = emptyScanBuffer();
+let dialogScanTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearDialogScan(): void {
+  dialogScan = emptyScanBuffer();
+  if (dialogScanTimer != null) {
+    clearTimeout(dialogScanTimer);
+    dialogScanTimer = null;
+  }
+}
+
+function lookupScannedCode(code: string): void {
+  if (temDialog.open) {
+    temDialog.close();
+  }
+  clearDialogScan();
+  codeInput.value = code;
+  syncDetectHint();
+  form.requestSubmit();
+}
 
 function orderLabel(order: TreatmentOrder): string {
   return order.toDieuTriId ? `Phiếu ${order.toDieuTriId}` : 'Không gắn phiếu';
@@ -179,7 +207,7 @@ function setMarquee(host: HTMLElement, text: string): void {
 
 function buildRowCard(
   patient: PatientInfo,
-  rowMeds: MedicationLine[],
+  rowMeds: MedicationLine[]
 ): HTMLElement {
   const card = document.createElement('article');
   card.className = 'label-card';
@@ -189,10 +217,7 @@ function buildRowCard(
 
   const title = document.createElement('p');
   title.className = 'label-card-route';
-  setMarquee(
-    title,
-    ` ${rowMeds.length}/${TEM_PER_ROW} ô`
-  );
+  setMarquee(title, ` ${rowMeds.length}/${TEM_PER_ROW} ô`);
 
   const printRowBtn = document.createElement('button');
   printRowBtn.type = 'button';
@@ -328,9 +353,7 @@ function openTemDialog(patient: PatientInfo, order: TreatmentOrder): void {
         bothKinds
           ? () => printOrReport(patient, injectables, 'injection')
           : null,
-        rows.map((rowMeds) =>
-          buildRowCard(patient, rowMeds)
-        )
+        rows.map((rowMeds) => buildRowCard(patient, rowMeds))
       )
     );
   }
@@ -346,7 +369,11 @@ function openTemDialog(patient: PatientInfo, order: TreatmentOrder): void {
   }
 
   temDialogList.replaceChildren(...sections);
+  clearDialogScan();
   temDialog.showModal();
+  // Keep focus off "In tất cả" so a barcode scanner's trailing Enter cannot
+  // reprint the current phiếu. Digits typed while open start a new lookup.
+  temDialog.focus();
 }
 
 function buildOrderBlock(
@@ -517,6 +544,62 @@ openSettingsBtn.addEventListener('click', () => {
 chrome.storage.onChanged.addListener(() => {
   void showServerOrigin();
 });
+
+temDialog.addEventListener('close', () => {
+  clearDialogScan();
+});
+
+/**
+ * Capture phase: barcode scanners fire keydowns on whatever has focus (often
+ * a print button). Digits + Enter must start a new lookup, not print.
+ */
+temDialog.addEventListener(
+  'keydown',
+  (event) => {
+    if (!temDialog.open) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    dialogScan = expireScanBuffer(dialogScan, now);
+    const result = applyScanKey(dialogScan, event.key, now, {
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey
+    });
+
+    if (result.type === 'append') {
+      event.preventDefault();
+      event.stopPropagation();
+      dialogScan = { buffer: result.buffer, idleAt: result.idleAt };
+      if (dialogScanTimer != null) {
+        clearTimeout(dialogScanTimer);
+      }
+      dialogScanTimer = setTimeout(
+        () => {
+          dialogScan = expireScanBuffer(dialogScan, Date.now());
+          dialogScanTimer = null;
+        },
+        Math.max(0, result.idleAt - now)
+      );
+      return;
+    }
+
+    if (result.type === 'submit') {
+      event.preventDefault();
+      event.stopPropagation();
+      lookupScannedCode(result.code);
+    }
+  },
+  true
+);
 
 async function showServerOrigin(): Promise<void> {
   serverOriginEl.textContent = await getServerOrigin();
